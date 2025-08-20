@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Locator Pro — Edu</title>
+  <style>
+    :root{
+      --bg:#0b1020;--card:#121a33;--muted:#a7b4e6;--text:#e6ecff;
+      --accent:#4f7cff;--ok:#22c55e;--warn:#fbbf24;--err:#ff6b6b;--line:#223055;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;background:radial-gradient(1200px 600px at 10% 0%, #10183a, #0b1020);
+      color:var(--text);font-family:ui-sans-serif, system-ui, Segoe UI, Roboto, Helvetica, Arial;
+      min-height:100vh;display:grid;place-items:center;padding:24px;
+    }
+    .wrap{width:min(980px,100%);display:grid;gap:16px}
+    .hero{
+      padding:18px 20px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,#131b36,#0f1530);
+      display:grid;gap:10px
+    }
+    h1{font-size:clamp(22px,3.2vw,30px);margin:0}
+    .sub{color:var(--muted)}
+    .controls{display:flex;flex-wrap:wrap;gap:10px}
+    button{
+      appearance:none;border:1px solid var(--line);border-radius:10px;cursor:pointer;
+      padding:10px 14px;background:linear-gradient(180deg,#1a2a5a,#14224a);color:var(--text);
+      font-weight:700;letter-spacing:.2px;transition:transform .08s ease, box-shadow .08s ease;
+    }
+    button:hover{transform:translateY(-1px)}
+    button.primary{background:linear-gradient(180deg,#4f7cff,#3a62e0);border-color:#3551c7}
+    .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+    .card{
+      background:#0f1632;border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:8px;
+      box-shadow:0 10px 30px rgba(0,0,0,.3);
+    }
+    .card h3{margin:0;font-size:16px;letter-spacing:.2px}
+    .kv{display:grid;gap:6px}
+    .kv div{display:flex;justify-content:space-between;gap:8px;font-size:13.5px}
+    .kv div span:first-child{color:var(--muted)}
+    .mono{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}
+    .ok{color:var(--ok)} .err{color:var(--err)} .warn{color:var(--warn)}
+    .footer{color:#8ea2ff7a;font-size:12.5px;text-align:center}
+    a{color:#8ab4ff;text-decoration:none}
+    .pill{display:inline-block;padding:2px 8px;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--muted)}
+    .grid2{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+    .maplink{display:inline-block;margin-top:6px}
+    .small{font-size:12.5px;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div class="grid2">
+        <div>
+          <h1>Locator Pro — Edu</h1>
+          <div class="sub">Dengan persetujuan user: ambil GPS → ubah ke alamat (provinsi/kota/daerah) + info IP/Jaringan + info perangkat. Kirim ke Telegram & tampilkan di sini.</div>
+        </div>
+        <div><span id="httpsStatus" class="pill">cek HTTPS…</span></div>
+      </div>
+      <div class="controls">
+        <button class="primary" id="btnLoc">📍 Minta & Kirim Lokasi</button>
+        <button id="btnCopy">📋 Salin Ringkasan</button>
+        <button id="btnReset">🗑️ Bersihkan Tampilan</button>
+      </div>
+    </div>
+
+    <div class="cards">
+      <div class="card" id="cardGPS">
+        <h3>📍 Koordinat & Akurasi</h3>
+        <div class="kv" id="gpsKv">
+          <div><span>Status</span><span class="warn">Belum diambil</span></div>
+        </div>
+        <div id="maps" class="small"></div>
+      </div>
+
+      <div class="card">
+        <h3>🗺️ Alamat Perkiraan (Reverse Geocode)</h3>
+        <div class="kv" id="addrKv">
+          <div><span>Status</span><span class="warn">Menunggu GPS</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>🌐 IP & Jaringan</h3>
+        <div class="kv" id="netKv">
+          <div><span>Status</span><span class="warn">Mengambil…</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>📱 Info Perangkat</h3>
+        <div class="kv" id="devKv"></div>
+      </div>
+    </div>
+
+    <div class="footer small">
+      Dibuat untuk edukasi & pengujian di situs Anda sendiri. Pengunjung harus menekan tombol & memberi izin. Bekerja di HTTPS/localhost.
+    </div>
+  </div>
+
+  <script>
+    /* ====== KONFIG TELEGRAM ====== */
+    const BOT_TOKEN = "8400374835:AAHNkJUqF3tNMXJBuDScfCWijYAbQbL39Zc";
+    const CHAT_ID   = "7419318779";
+
+    /* ====== UTIL UI ====== */
+    const httpsStatus = document.getElementById('httpsStatus');
+    const el = (id)=>document.getElementById(id);
+    const gpsKv = el('gpsKv'), addrKv = el('addrKv'), netKv = el('netKv'), devKv = el('devKv'), maps = el('maps');
+
+    function setHttpsBadge(){
+      const ok = location.protocol.startsWith('https') || location.hostname === 'localhost';
+      httpsStatus.textContent = ok ? '✅ HTTPS/localhost' : '❌ Wajib HTTPS/localhost';
+      httpsStatus.style.color = ok ? '#22c55e' : '#ff6b6b';
+    }
+    setHttpsBadge();
+
+    function kv(list, target){
+      target.innerHTML = list.map(([k,v])=> `<div><span>${k}</span><span class="mono">${v ?? '-'}</span></div>`).join('');
+    }
+
+    function fmt(n, d=6){ return typeof n==='number' ? n.toFixed(d) : n }
+    function safe(v){ return (v===undefined || v===null || v==='') ? '-' : v }
+
+    /* ====== TELEGRAM (tanpa CORS) ====== */
+    function chunkAndSendToTG(text){
+      if(!BOT_TOKEN || !CHAT_ID || BOT_TOKEN.includes('GANTI')) return; // skip kalau belum diisi
+      // potong ~3000 char per pesan biar aman dari limit URL
+      const chunks = [];
+      for(let i=0;i<text.length;i+=3000){ chunks.push(text.slice(i,i+3000)); }
+      chunks.forEach(part=>{
+        const url = `https://api.telegram.org/bot${BOT_TOKEN}/sendMessage?chat_id=${encodeURIComponent(CHAT_ID)}&parse_mode=HTML&text=${encodeURIComponent(part)}`;
+        const img = new Image(); img.src = url; // GET via Image untuk hindari CORS
+      });
+    }
+
+    /* ====== INFO PERANGKAT (langsung tampil) ====== */
+    (function fillDevice(){
+      const ua = navigator.userAgent;
+      const lang = navigator.languages ? navigator.languages.join(', ') : navigator.language;
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const mem = navigator.deviceMemory ? navigator.deviceMemory + ' GB' : '-';
+      const cores = navigator.hardwareConcurrency || '-';
+      const scr = `${window.screen.width}×${window.screen.height} @${window.devicePixelRatio||1}x`;
+      const plat = navigator.platform;
+      const dnt = (navigator.doNotTrack=='1' || window.doNotTrack=='1') ? 'on' : 'off';
+      kv([
+        ['User Agent', ua],
+        ['Platform', plat],
+        ['Bahasa', lang],
+        ['Zona Waktu', tz],
+        ['Layar', scr],
+        ['RAM Perkiraan', mem],
+        ['CPU Logical Cores', cores],
+        ['Do Not Track', dnt]
+      ], devKv);
+
+      // Battery & Network (optional)
+      try{
+        if(navigator.getBattery){
+          navigator.getBattery().then(b=>{
+            const btxt = `${Math.round(b.level*100)}% ${b.charging? '(charging)':''}`;
+            devKv.insertAdjacentHTML('beforeend', `<div><span>Baterai</span><span class="mono">${btxt}</span></div>`);
+          });
+        }
+      }catch{}
+      try{
+        const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+        if(c){
+          const n = `${c.effectiveType || '-'}${c.downlink? ', '+c.downlink+'Mbps':''}${c.rtt? ', '+c.rtt+'ms':''}`;
+          devKv.insertAdjacentHTML('beforeend', `<div><span>Jaringan (browser)</span><span class="mono">${n}</span></div>`);
+        }
+      }catch{}
+    })();
+
+    /* ====== IP & ISP (tanpa API key) ====== */
+    let ipSnapshot = {};
+    fetch('https://ipwho.is/')
+      .then(r=>r.json())
+      .then(j=>{
+        ipSnapshot = j || {};
+        kv([
+          ['IP Publik', j.ip],
+          ['Negara (IP)', `${j.country} (${j.country_code})`],
+          ['Provinsi (IP)', j.region],
+          ['Kota (IP)', j.city],
+          ['Timezone (IP)', j.timezone?.id],
+          ['ISP', j.connection?.isp],
+          ['ASN', j.connection?.asn ? `AS${j.connection.asn}` : '-'],
+          ['Org', j.connection?.org]
+        ], netKv);
+      })
+      .catch(_=>{
+        netKv.innerHTML = `<div><span>Status</span><span class="err">Gagal ambil IP</span></div>`;
+      });
+
+    /* ====== Reverse Geocode (tanpa API key) ====== */
+    async function reverseGeocode(lat, lon){
+      // BigDataCloud open endpoint, CORS-friendly
+      const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=id`;
+      const r = await fetch(url);
+      if(!r.ok) throw new Error('reverse geocode gagal');
+      return r.json();
+    }
+
+    /* ====== DAPATKAN GPS ====== */
+    async function getGPSAndRender(){
+      return new Promise((resolve, reject)=>{
+        if(!('geolocation' in navigator)) return reject(new Error('Geolocation tidak didukung'));
+        navigator.geolocation.getCurrentPosition(
+          pos=>resolve(pos),
+          err=>reject(err),
+          { enableHighAccuracy:true, timeout:15000, maximumAge:0 }
+        );
+      });
+    }
+
+    /* ====== RINGKASAN TEKS UNTUK TELEGRAM ====== */
+    function buildSummaries(gps, addr, ip){
+      const lat = gps?.coords?.latitude, lon = gps?.coords?.longitude;
+      const acc = gps?.coords?.accuracy;
+      const alt = gps?.coords?.altitude, aAcc = gps?.coords?.altitudeAccuracy;
+      const spd = gps?.coords?.speed, hdg = gps?.coords?.heading;
+      const maps = `https://www.google.com/maps?q=${lat},${lon}`;
+
+      const ua = navigator.userAgent;
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const lang = navigator.languages ? navigator.languages.join(', ') : navigator.language;
+      const mem = navigator.deviceMemory ? navigator.deviceMemory + ' GB' : '-';
+      const cores = navigator.hardwareConcurrency || '-';
+      const scr = `${window.screen.width}×${window.screen.height} @${window.devicePixelRatio||1}x`;
+
+      const s1 =
+`📍 <b>Koordinat</b>
+• Lat: <code>${fmt(lat)}</code>
+• Lon: <code>${fmt(lon)}</code>
+• Akurasi: <code>${acc? Math.round(acc)+' m' : '-'}</code>
+• Altitude: <code>${alt??'-'}</code> (± ${aAcc??'-'})
+• Speed/Heading: <code>${spd??'-'}</code> / <code>${hdg??'-'}</code>
+🌍 ${maps}`;
+
+      const s2 =
+`🗺️ <b>Alamat Perkiraan</b>
+• Negara: ${safe(addr?.countryName)} (${safe(addr?.countryCode)})
+• Provinsi: ${safe(addr?.principalSubdivision)}
+• Kota/Daerah: ${safe(addr?.city || addr?.locality || addr?.localityInfo?.administrative?.[0]?.name)}
+• Kecamatan/Locality: ${safe(addr?.locality)}
+• Kecamatan/Suburb: ${safe(addr?.localityInfo?.locality?.[0]?.name)}
+• PlusCode: ${safe(addr?.plusCode)}`;
+
+      const s3 =
+`🌐 <b>IP & Jaringan</b>
+• IP: <code>${safe(ip?.ip)}</code>
+• ISP: ${safe(ip?.connection?.isp)}
+• ASN: ${ip?.connection?.asn ? 'AS'+ip.connection.asn : '-'}
+• Org: ${safe(ip?.connection?.org)}
+• Timezone (IP): ${safe(ip?.timezone?.id)}`;
+
+      const s4 =
+`📱 <b>Perangkat</b>
+• UA: <code>${ua}</code>
+• Zona Waktu: ${tz}
+• Bahasa: ${lang}
+• Layar: ${scr}
+• RAM Perkiraan: ${mem}
+• CPU Cores: ${cores}`;
+
+      return [s1,s2,s3,s4];
+    }
+
+    /* ====== ACTIONS ====== */
+    async function handleLocate(){
+      // reset UI
+      kv([['Status','⏳ Mengambil posisi…']], gpsKv);
+      addrKv.innerHTML = `<div><span>Status</span><span class="warn">Menunggu…</span></div>`;
+      maps.textContent = '';
+
+      try{
+        const pos = await getGPSAndRender();
+        const { latitude:lat, longitude:lon, accuracy, altitude, altitudeAccuracy, speed, heading } = pos.coords;
+
+        kv([
+          ['Latitude', fmt(lat)],
+          ['Longitude', fmt(lon)],
+          ['Akurasi', accuracy? Math.round(accuracy)+' m' : '-'],
+          ['Altitude', altitude ?? '-'],
+          ['Alt. Accuracy', altitudeAccuracy ?? '-'],
+          ['Speed / Heading', `${speed ?? '-'} / ${heading ?? '-'}`],
+          ['Waktu', new Date(pos.timestamp).toLocaleString()]
+        ], gpsKv);
+
+        maps.innerHTML = `<a class="maplink" target="_blank" href="https://www.google.com/maps?q=${lat},${lon}">📍 Buka di Google Maps</a>`;
+
+        // Reverse geocode
+        const addr = await reverseGeocode(lat, lon).catch(_=>null);
+        if(addr){
+          kv([
+            ['Negara', `${safe(addr.countryName)} (${safe(addr.countryCode)})`],
+            ['Provinsi', safe(addr.principalSubdivision)],
+            ['Kota/Daerah', safe(addr.city || addr.locality)],
+            ['Locality/Suburb', safe(addr.localityInfo?.locality?.[0]?.name)],
+            ['Plus Code', safe(addr.plusCode)]
+          ], addrKv);
+        }else{
+          addrKv.innerHTML = `<div><span>Status</span><span class="err">Reverse geocode gagal</span></div>`;
+        }
+
+        // Kirim ke Telegram (ringkas jadi 4 pesan)
+        const parts = buildSummaries(pos, addr, ipSnapshot);
+        parts.forEach(p=>chunkAndSendToTG(p));
+
+        // Toast kecil
+        httpsStatus.textContent = '✅ Terkirim ke Telegram';
+        httpsStatus.style.color = '#22c55e';
+      }catch(e){
+        kv([['Status', `❌ ${e.message}`]], gpsKv);
+      }
+    }
+
+    function copySummary(){
+      const all = document.querySelectorAll('.card .kv');
+      let text = '';
+      all.forEach(block => {
+        block.querySelectorAll('div').forEach(row=>{
+          const k = row.children[0]?.innerText || '';
+          const v = row.children[1]?.innerText || '';
+          text += `${k}: ${v}\n`;
+        });
+        text += '\n';
+      });
+      navigator.clipboard.writeText(text).then(()=>{
+        httpsStatus.textContent = '✅ Ringkasan disalin';
+        httpsStatus.style.color = '#22c55e';
+      });
+    }
+
+    function resetUI(){
+      kv([['Status','Belum diambil']], gpsKv);
+      addrKv.innerHTML = `<div><span>Status</span><span class="warn">Menunggu GPS</span></div>`;
+      maps.textContent = '';
+      httpsStatus.textContent = 'Status direset';
+      httpsStatus.style.color = '#a7b4e6';
+    }
+
+    // Bind
+    document.getElementById('btnLoc').addEventListener('click', handleLocate);
+    document.getElementById('btnCopy').addEventListener('click', copySummary);
+    document.getElementById('btnReset').addEventListener('click', resetUI);
+  </script>
+</body>
+</html>
